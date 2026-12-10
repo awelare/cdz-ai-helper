@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Настройки ЦДЗ AI</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { max-width: 620px; margin: 32px auto; padding: 0 20px; font: 15px/1.5 Arial,sans-serif; color: #202431; }
+    h1 { font-size: 24px; }
+    label { display:block; margin-top:18px; font-weight:600; }
+    input,select { display:block; width:100%; margin-top:6px; padding:11px; border:1px solid #c5cad5; border-radius:8px; font:inherit; }
+    input:focus,select:focus { outline:2px solid #8bb5f5; border-color:#3979cb; }
+    button { margin-top:22px; padding:11px 18px; border:0; border-radius:8px; background:#245caa; color:white; cursor:pointer; font:inherit; }
+    button:disabled { opacity:.6; cursor:wait; }
+    #status { min-height:24px; margin-top:14px; color:#245caa; }
+    .note { color:#606878; font-size:13px; }
+  </style>
+</head>
+<body>
+  <h1>Настройки ЦДЗ AI</h1>
+  <p class="note">Эти настройки используются панелью на странице. Не передавайте API-ключ другим людям.</p>
+
+  <label for="provider">Провайдер</label>
+  <select id="provider">
+    <option value="gemini">Google Gemini</option>
+    <option value="openai">OpenAI</option>
+    <option value="openrouter">OpenRouter</option>
+    <option value="deepseek">DeepSeek</option>
+    <option value="custom">Свой (OpenAI-совместимый)</option>
+  </select>
+
+  <label for="baseUrl">Base URL</label>
+  <input id="baseUrl" type="url" placeholder="https://api.example.com/v1">
+
+  <label for="apiKey">API Key</label>
+  <input id="apiKey" type="password" autocomplete="off" placeholder="Вставьте API-ключ">
+
+  <label for="model">Модель</label>
+  <input id="model" type="text" placeholder="Название модели">
+
+  <button id="save" type="button">Сохранить</button>
+  <p id="status" role="status" aria-live="polite"></p>
+
+  <script src="options.js"></script>
+</body>
+</html>
