@@ -6,63 +6,104 @@ const PROVIDERS = [
   { value: "custom", label: "Свой (OpenAI-совместимый)", baseUrl: "", defaultModel: "" }
 ];
 
-const providerSel = document.getElementById("provider");
-const baseUrlInput = document.getElementById("baseUrl");
-const apiKeyInput = document.getElementById("apiKey");
-const modelInput = document.getElementById("model");
+const container = document.getElementById("providers");
 const status = document.getElementById("status");
+const addButton = document.getElementById("addProvider");
 const saveButton = document.getElementById("save");
+
+function providerOptions(selected) {
+  return PROVIDERS.map(p => `<option value="${p.value}" ${p.value === selected ? "selected" : ""}>${p.label}</option>`).join("");
+}
+
+function addCard(data = {}, enabled = true) {
+  if (container.children.length >= 5) return;
+  const p = PROVIDERS.find(x => x.value === data.provider) || PROVIDERS[0];
+  const card = document.createElement("section");
+  card.className = "provider-card";
+  card.innerHTML = `
+    <div class="card-head">
+      <h2>Провайдер ${container.children.length + 1}</h2>
+      <label class="enabled"><input class="enabled-input" type="checkbox" ${enabled ? "checked" : ""}> Использовать</label>
+      <button class="remove" type="button">Удалить</button>
+    </div>
+    <label>Провайдер</label>
+    <select class="provider">${providerOptions(p.value)}</select>
+    <label>Base URL</label>
+    <input class="baseUrl" type="url" placeholder="https://api.example.com/v1" value="${escapeAttr(data.baseUrl ?? p.baseUrl)}">
+    <label>API Key</label>
+    <input class="apiKey" type="password" autocomplete="off" placeholder="Вставьте API-ключ" value="${escapeAttr(data.apiKey || "")}">
+    <label>Модель</label>
+    <input class="model" type="text" placeholder="Название модели" value="${escapeAttr(data.model ?? p.defaultModel)}">
+  `;
+  card.querySelector(".provider").addEventListener("change", event => {
+    const next = PROVIDERS.find(x => x.value === event.target.value);
+    card.querySelector(".baseUrl").value = next.baseUrl;
+    card.querySelector(".model").value = next.defaultModel;
+  });
+  card.querySelector(".remove").addEventListener("click", () => {
+    if (container.children.length === 1) {
+      status.textContent = "Нужен хотя бы один провайдер.";
+      return;
+    }
+    card.remove();
+    renumber();
+  });
+  container.appendChild(card);
+  renumber();
+  updateAddButton();
+}
+
+function escapeAttr(value) {
+  return String(value).replace(/[&"<>']/g, ch => ({"&":"&amp;", "\"":"&quot;", "<":"&lt;", ">":"&gt;", "'":"&#39;"}[ch]));
+}
+
+function renumber() {
+  [...container.children].forEach((card, i) => card.querySelector("h2").textContent = `Провайдер ${i + 1}`);
+}
+
+function updateAddButton() {
+  addButton.disabled = container.children.length >= 5;
+}
 
 async function loadSettings() {
   try {
     const stored = await chrome.storage.local.get("settings");
     const settings = stored.settings || {};
-    providerSel.value = settings.provider || "gemini";
-    const def = PROVIDERS.find(p => p.value === providerSel.value) || PROVIDERS[0];
-    baseUrlInput.value = settings.baseUrl ?? def.baseUrl;
-    modelInput.value = settings.model ?? def.defaultModel;
-    apiKeyInput.value = settings.apiKey || "";
+    // Совместимость со старой конфигурацией с одним провайдером.
+    const list = Array.isArray(settings.providers) && settings.providers.length
+      ? settings.providers
+      : [{ provider: settings.provider || "gemini", baseUrl: settings.baseUrl, apiKey: settings.apiKey, model: settings.model }];
+    container.innerHTML = "";
+    list.slice(0, 5).forEach((p, i) => addCard(p, p.enabled !== false && (i === 0 || p.enabled === true)));
   } catch (error) {
     status.textContent = `Не удалось загрузить настройки: ${error.message}`;
   }
 }
 
-providerSel.addEventListener("change", () => {
-  const def = PROVIDERS.find(p => p.value === providerSel.value);
-  if (!def) return;
-  baseUrlInput.value = def.baseUrl;
-  modelInput.value = def.defaultModel;
-});
-
+addButton.addEventListener("click", () => addCard({}, true));
 saveButton.addEventListener("click", async () => {
-  const settings = {
-    provider: providerSel.value,
-    baseUrl: baseUrlInput.value.trim().replace(/\/+$/, ""),
-    apiKey: apiKeyInput.value.trim(),
-    model: modelInput.value.trim()
-  };
-
-  if (!settings.apiKey) {
-    status.textContent = "Сначала укажите API-ключ.";
-    apiKeyInput.focus();
-    return;
+  const cards = [...container.children];
+  const providers = cards.map(card => ({
+    enabled: card.querySelector(".enabled-input").checked,
+    provider: card.querySelector(".provider").value,
+    baseUrl: card.querySelector(".baseUrl").value.trim().replace(/\/+$/, ""),
+    apiKey: card.querySelector(".apiKey").value.trim(),
+    model: card.querySelector(".model").value.trim()
+  }));
+  const active = providers.filter(p => p.enabled);
+  if (!active.length) { status.textContent = "Включи хотя бы одного провайдера."; return; }
+  for (let i = 0; i < providers.length; i++) {
+    const p = providers[i];
+    if (!p.enabled) continue;
+    if (!p.apiKey) { status.textContent = `У провайдера ${i + 1} не указан API-ключ.`; return; }
+    if (!p.model) { status.textContent = `У провайдера ${i + 1} не указана модель.`; return; }
+    if (!p.baseUrl) { status.textContent = `У провайдера ${i + 1} не указан Base URL.`; return; }
   }
-  if (!settings.model) {
-    status.textContent = "Укажите название модели.";
-    modelInput.focus();
-    return;
-  }
-  if (settings.provider !== "gemini" && !settings.baseUrl) {
-    status.textContent = "Укажите Base URL провайдера.";
-    baseUrlInput.focus();
-    return;
-  }
-
   saveButton.disabled = true;
   status.textContent = "Сохранение…";
   try {
-    await chrome.storage.local.set({ settings });
-    status.textContent = "Настройки сохранены.";
+    await chrome.storage.local.set({ settings: { providers } });
+    status.textContent = `Сохранено. Активных провайдеров: ${active.length}.`;
   } catch (error) {
     status.textContent = `Ошибка сохранения: ${error.message}`;
   } finally {

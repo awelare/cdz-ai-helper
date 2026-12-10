@@ -32,13 +32,12 @@ const BASE_RULES = [
 
 async function getSettings() {
   const stored = await chrome.storage.local.get("settings");
-  return {
-    provider: "gemini",
-    apiKey: "",
-    model: "",
-    baseUrl: "",
-    ...(stored.settings || {})
-  };
+  const settings = stored.settings || {};
+  // Поддерживаем старые настройки с одним провайдером.
+  const providers = Array.isArray(settings.providers) && settings.providers.length
+    ? settings.providers
+    : [{ provider: settings.provider || "gemini", apiKey: settings.apiKey || "", model: settings.model || "", baseUrl: settings.baseUrl || "", enabled: true }];
+  return { providers: providers.filter(p => p && p.enabled !== false).slice(0, 5) };
 }
 
 function resolveProvider(settings) {
@@ -88,19 +87,30 @@ ${BASE_RULES}
 ${isCode ? "Для answer сохрани переводы строк и пробелы в выводе программы." : ""}`;
   }
 
-  return `Ты — учебный помощник. Проанализируй варианты ответа.
+  const exceptionMode = /\bexcept\b|\bnot\b|\bodd one out\b|кроме|за исключением|выпада\w* из|не подходит|не подходят|не характер\w*|не использу\w*|не является|не являются|лишн\w* вариант|выберите неверн\w*/i.test(question);
+
+  return `Ты — учебный помощник. Проанализируй варианты и найди именно те, которые требуется выбрать по условию.
 Вопрос:
 ${question}
 ${imageNote}
-Варианты:
+Варианты (индексы начинаются с нуля):
 ${optionsText}
 
 ${BASE_RULES}
 
+КРИТИЧЕСКИ ВАЖНО:
+${exceptionMode
+  ? `Это задание на исключение: нужно выбрать варианты, которые НЕ соответствуют объекту/условию. Не путай истинность факта вообще с правильностью выбора. Например, если спрашивают «все признаки, кроме двух», то обычные верные признаки НЕ нужно выбирать, а два неподходящих признака и есть правильный ответ. Для выбранного исключения ставь verdict="likely_correct" (это правильный ответ на задание), даже если утверждение о признаке фактически неверно для указанного объекта. Для подходящих признаков ставь verdict="likely_incorrect" (их выбирать не нужно). В reason объясни именно соответствие/несоответствие признака объекту.`
+  : `Оценивай каждый вариант по точной формулировке вопроса. likely_correct означает, что вариант нужно выбрать как ответ на вопрос, а не просто что содержащийся в нём факт верен.`}
+
+Сначала самостоятельно определи полный набор индексов, которые являются ответом на вопрос. Затем согласуй с ним optionAnalysis: likely_correct должны стоять РОВНО у выбранных вариантов, у остальных — likely_incorrect или uncertain. Не допускай противоречия между selectedIndices, likelyAnswer и разбором.
+
 Верни JSON:
-{"reasoning":"краткое объяснение","optionAnalysis":[{"index":0,"verdict":"likely_correct","reason":"обоснование"}],"likelyAnswer":"дословный текст наиболее вероятного варианта","confidence":0}
+{"answerMode":"${exceptionMode ? 'exception' : 'normal'}","selectedIndices":[3,4],"reasoning":"краткое объяснение","optionAnalysis":[{"index":0,"verdict":"likely_correct","reason":"обоснование"}],"likelyAnswer":"номера выбранных вариантов, например 4, 5","confidence":0}
+answerMode: exception / normal.
+selectedIndices — полный список индексов выбранных вариантов, индексы с нуля, без пропусков и повторов.
 verdict: likely_correct / likely_incorrect / uncertain.
-optionAnalysis должен содержать ровно ${options.length} объектов — по одному на каждый вариант с индексами от 0 до ${options.length - 1}. Для multi может быть несколько верных вариантов.`;
+optionAnalysis должен содержать ровно ${options.length} объектов — по одному на каждый вариант с индексами от 0 до ${options.length - 1}. Для multi может быть несколько выбранных вариантов.`;
 }
 
 function stripFence(value) {
@@ -217,48 +227,133 @@ async function callOpenAI(provider, prompt, images) {
   throw new Error("API вернул пустой ответ. Проверьте модель и настройки провайдера.");
 }
 
+function selectedFromResult(result, optionCount) {
+  if (Array.isArray(result.selectedIndices)) {
+    return [...new Set(result.selectedIndices.filter(i => Number.isInteger(i) && i >= 0 && i < optionCount))].sort((a,b) => a-b);
+  }
+  // Совместимость с моделями, которые вернули только номера вариантов (1-based).
+  const answer = String(result.likelyAnswer || result.answer || "");
+  const nums = [...answer.matchAll(/(?:^|\D)(\d{1,2})(?=\D|$)/g)].map(m => Number(m[1]) - 1);
+  return [...new Set(nums.filter(i => i >= 0 && i < optionCount))].sort((a,b) => a-b);
+}
+
+function tally(items, keyFn) {
+  const groups = new Map();
+  for (const item of items) {
+    const key = keyFn(item.result);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(item);
+  }
+  return [...groups.entries()].sort((a,b) => b[1].length - a[1].length);
+}
+
+function makeConsensus(results, errors, type, optionCount) {
+  if (!results.length) {
+    throw new Error(`Ни один провайдер не ответил. ${errors.map(e => e.name + ': ' + e.message).join(' | ')}`);
+  }
+  let groups;
+  let keyFn;
+  if (type === "ordering") {
+    keyFn = r => JSON.stringify(Array.isArray(r.sequence) ? r.sequence : []);
+  } else if (type === "text") {
+    keyFn = r => String(r.answer || "").trim().toLocaleLowerCase().replace(/\s+/g, " ");
+  } else {
+    keyFn = r => JSON.stringify(selectedFromResult(r, optionCount));
+  }
+  groups = tally(results, keyFn);
+  const [winningKey, winners] = groups[0];
+  const tied = groups.length > 1 && groups[1][1].length === winners.length;
+  const representative = winners[0].result;
+  const votes = winners.length;
+  const total = results.length;
+  const output = { ...representative };
+
+  if (type === "ordering") {
+    try { output.sequence = JSON.parse(winningKey); } catch { output.sequence = representative.sequence || []; }
+  } else if (type === "text") {
+    output.answer = representative.answer || "";
+  } else {
+    const selected = selectedFromResult(representative, optionCount);
+    const selectedSet = new Set(selected);
+    output.selectedIndices = selected;
+    output.likelyAnswer = selected.map(i => String(i + 1)).join(", ");
+    output.optionAnalysis = (representative.optionAnalysis || []).map(item => ({
+      ...item,
+      verdict: selectedSet.has(item.index) ? "likely_correct" : "likely_incorrect"
+    }));
+  }
+
+  const errorsText = errors.length
+    ? ` Не ответили ${errors.length}: ${errors.map(e => e.name).join(", ")}.`
+    : "";
+  output.consensus = {
+    votes,
+    total,
+    tied,
+    groups: groups.map(([key, group]) => ({ key, votes: group.length, providers: group.map(x => x.name) })),
+    errors: errors.map(e => ({ name: e.name, message: e.message }))
+  };
+  output.confidence = Math.round((votes / total) * 100);
+  output.consensusNote = tied
+    ? `Ничья: лидирующие варианты набрали по ${votes} из ${total}. Результат предварительный.${errorsText}`
+    : `Совпадение: ${votes} из ${total} ответивших провайдеров.${errorsText}`;
+  if (type !== "text" && type !== "ordering" && tied) {
+    output.reasoning = `Есть разногласие между провайдерами. Наиболее частый вариант не имеет единоличного большинства. ${output.reasoning || ""}`.trim();
+  }
+  return output;
+}
+
 async function analyzeQuestion(payload) {
   if (!payload || !String(payload.question || "").trim()) {
     throw new Error("Вопрос не прочитан. Убедитесь, что задание отображается на странице.");
   }
 
   const settings = await getSettings();
-  const provider = resolveProvider(settings);
-  provider.provider = settings.provider;
-
-  if (!provider.apiKey) throw new Error("Не указан API-ключ в настройках.");
-  if (!provider.model) throw new Error("Не указана модель в настройках.");
-  if (!provider.baseUrl) throw new Error("Не указан Base URL провайдера.");
+  const providers = settings.providers.map((saved, index) => {
+    const provider = resolveProvider(saved);
+    provider.provider = saved.provider;
+    provider.name = `${saved.provider || "Провайдер"} #${index + 1}`;
+    if (!provider.apiKey) throw new Error(`${provider.name}: не указан API-ключ в настройках.`);
+    if (!provider.model) throw new Error(`${provider.name}: не указана модель в настройках.`);
+    if (!provider.baseUrl) throw new Error(`${provider.name}: не указан Base URL в настройках.`);
+    return provider;
+  });
+  if (!providers.length) throw new Error("В настройках не включён ни один провайдер.");
 
   const type = ["single", "multi", "ordering", "text"].includes(payload.type)
     ? payload.type : "single";
   const prompt = buildPrompt(type, payload);
   const images = Array.isArray(payload.images) ? payload.images : [];
-  const text = provider.format === "gemini"
-    ? await callGemini(provider, prompt, images)
-    : await callOpenAI(provider, prompt, images);
 
-  const result = parseModelJson(text);
-  if (!result || typeof result !== "object" || Array.isArray(result)) {
-    throw new Error("Модель вернула JSON неожиданного формата.");
-  }
+  const settled = await Promise.all(providers.map(async provider => {
+    try {
+      const raw = provider.format === "gemini"
+        ? await callGemini(provider, prompt, images)
+        : await callOpenAI(provider, prompt, images);
+      const result = parseModelJson(raw);
+      if (!result || typeof result !== "object" || Array.isArray(result)) throw new Error("Некорректный JSON.");
+      const confidence = Number(result.confidence);
+      result.confidence = Number.isFinite(confidence) ? Math.max(0, Math.min(100, confidence)) : 0;
+      if (type === "ordering" && !Array.isArray(result.sequence)) throw new Error("Нет массива sequence.");
+      if (type === "text" && typeof result.answer !== "string") throw new Error("Нет поля answer.");
+      if ((type === "single" || type === "multi") && !Array.isArray(result.optionAnalysis)) throw new Error("Нет разбора вариантов.");
+      return { ok: true, item: { name: provider.name, result } };
+    } catch (error) {
+      return { ok: false, error: { name: provider.name, message: error?.message || "Неизвестная ошибка" } };
+    }
+  }));
 
-  const confidence = Number(result.confidence);
-  result.confidence = Number.isFinite(confidence)
-    ? Math.max(0, Math.min(100, confidence)) : 0;
+  const results = settled.filter(x => x.ok).map(x => x.item);
+  const errors = settled.filter(x => !x.ok).map(x => x.error);
+  const optionCount = Array.isArray(payload.options) ? payload.options.length : 0;
+  const result = makeConsensus(results, errors, type, optionCount);
 
   if (type === "ordering") {
-    if (!Array.isArray(result.sequence)) throw new Error("В ответе отсутствует массив sequence.");
-    const valid = result.sequence.length === (payload.options || []).length &&
+    const valid = result.sequence.length === optionCount &&
       new Set(result.sequence).size === result.sequence.length &&
-      result.sequence.every(i => Number.isInteger(i) && i >= 0 && i < (payload.options || []).length);
-    if (!valid) throw new Error("Модель вернула некорректный порядок элементов. Нажмите «Повторить».");
-  } else if (type === "text" && typeof result.answer !== "string") {
-    throw new Error("В ответе отсутствует поле answer.");
-  } else if ((type === "single" || type === "multi") && !Array.isArray(result.optionAnalysis)) {
-    throw new Error("В ответе отсутствует разбор вариантов.");
+      result.sequence.every(i => Number.isInteger(i) && i >= 0 && i < optionCount);
+    if (!valid) throw new Error("Большинство провайдеров вернуло некорректный порядок. Попробуйте изменить набор моделей.");
   }
-
   return result;
 }
 

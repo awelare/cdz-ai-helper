@@ -6,42 +6,32 @@
   <title>Настройки ЦДЗ AI</title>
   <style>
     * { box-sizing: border-box; }
-    body { max-width: 620px; margin: 32px auto; padding: 0 20px; font: 15px/1.5 Arial,sans-serif; color: #202431; }
+    body { max-width: 760px; margin: 28px auto; padding: 0 18px; font: 15px/1.5 Arial,sans-serif; color: #202431; }
     h1 { font-size: 24px; }
-    label { display:block; margin-top:18px; font-weight:600; }
-    input,select { display:block; width:100%; margin-top:6px; padding:11px; border:1px solid #c5cad5; border-radius:8px; font:inherit; }
-    input:focus,select:focus { outline:2px solid #8bb5f5; border-color:#3979cb; }
-    button { margin-top:22px; padding:11px 18px; border:0; border-radius:8px; background:#245caa; color:white; cursor:pointer; font:inherit; }
-    button:disabled { opacity:.6; cursor:wait; }
-    #status { min-height:24px; margin-top:14px; color:#245caa; }
     .note { color:#606878; font-size:13px; }
+    .provider-card { border:1px solid #d5d9e2; border-radius:10px; padding:16px; margin:14px 0; background:#fff; }
+    .card-head { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+    .card-head h2 { margin:0; font-size:17px; }
+    label { display:block; margin-top:13px; font-weight:600; }
+    input,select { display:block; width:100%; margin-top:5px; padding:10px; border:1px solid #c5cad5; border-radius:8px; font:inherit; }
+    input:focus,select:focus { outline:2px solid #8bb5f5; border-color:#3979cb; }
+    button { margin:12px 8px 0 0; padding:10px 16px; border:0; border-radius:8px; background:#245caa; color:white; cursor:pointer; font:inherit; }
+    button.secondary { background:#687386; }
+    button.remove { background:#a43b3b; margin:0; }
+    button:disabled { opacity:.5; cursor:not-allowed; }
+    #status { min-height:24px; margin-top:14px; color:#245caa; }
+    .card-head label { margin:0; font-weight:400; }
+    .enabled { display:flex; align-items:center; gap:7px; }
+    .enabled input { width:auto; margin:0; }
   </style>
 </head>
 <body>
   <h1>Настройки ЦДЗ AI</h1>
-  <p class="note">Эти настройки используются панелью на странице. Не передавайте API-ключ другим людям.</p>
-
-  <label for="provider">Провайдер</label>
-  <select id="provider">
-    <option value="gemini">Google Gemini</option>
-    <option value="openai">OpenAI</option>
-    <option value="openrouter">OpenRouter</option>
-    <option value="deepseek">DeepSeek</option>
-    <option value="custom">Свой (OpenAI-совместимый)</option>
-  </select>
-
-  <label for="baseUrl">Base URL</label>
-  <input id="baseUrl" type="url" placeholder="https://api.example.com/v1">
-
-  <label for="apiKey">API Key</label>
-  <input id="apiKey" type="password" autocomplete="off" placeholder="Вставьте API-ключ">
-
-  <label for="model">Модель</label>
-  <input id="model" type="text" placeholder="Название модели">
-
-  <button id="save" type="button">Сохранить</button>
+  <p class="note">Добавь от 1 до 5 провайдеров. Один и тот же вопрос будет отправлен каждому включённому провайдеру, а расширение сравнит ответы. API-ключи хранятся локально в настройках расширения — не передавай их другим людям.</p>
+  <div id="providers"></div>
+  <button id="addProvider" type="button">+ Добавить провайдера</button>
+  <button id="save" type="button">Сохранить настройки</button>
   <p id="status" role="status" aria-live="polite"></p>
-
   <script src="options.js"></script>
 </body>
 </html>

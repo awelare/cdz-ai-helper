@@ -297,11 +297,14 @@
                     : a.verdict === "likely_incorrect" ? "incorrect"
                         : "uncertain";
             el.setAttribute(HL_ATTR, verdict);
+            const exceptionMode = result.answerMode === "exception";
             el.setAttribute(
                 "data-cdz-label",
-                verdict === "correct" ? "вероятно верно"
-                    : verdict === "incorrect" ? "вероятно неверно"
-                        : "?"
+                exceptionMode
+                    ? (verdict === "correct" ? "НУЖНО ВЫБРАТЬ"
+                        : verdict === "incorrect" ? "НЕ ВЫБИРАТЬ" : "?")
+                    : (verdict === "correct" ? "вероятно верно"
+                        : verdict === "incorrect" ? "вероятно неверно" : "?")
             );
           });
       return;
@@ -634,7 +637,8 @@
       setContent(`
         ${typeBadge(type, kind)}
         <div class="cdz-question">${escapeHtml(task.question)}</div>
-        <div class="cdz-answer"><strong>Правильный порядок:</strong></div>
+        <div class="cdz-answer"><strong>Наиболее частый порядок:</strong></div>
+        ${result.consensusNote ? `<div class="cdz-muted">${escapeHtml(result.consensusNote)}</div>` : ""}
         <div class="cdz-sequence">${items || '<div class="cdz-muted">Модель не вернула порядок.</div>'}</div>
         <div class="cdz-answer">
           <strong>Объяснение:</strong>
@@ -659,6 +663,7 @@
                   : `<div class="cdz-answer"><strong>Ответ:</strong><div>${escapeHtml(answer)}</div></div>`)
               : ""
       }
+        ${result.consensusNote ? `<div class="cdz-muted">${escapeHtml(result.consensusNote)}</div>` : ""}
         ${answer ? `<button class="cdz-insert" id="cdz-do-insert">Вставить в поле ответа</button>` : ""}
         <div class="cdz-answer">
           <strong>Объяснение:</strong>
@@ -694,8 +699,13 @@
       };
       let cls = "uncertain";
       let label = "Не уверен";
-      if (a.verdict === "likely_correct") { cls = "correct"; label = "Вероятно подходит"; }
-      else if (a.verdict === "likely_incorrect") { cls = "incorrect"; label = "Вероятно не подходит"; }
+      if (a.verdict === "likely_correct") {
+        cls = "correct";
+        label = result.answerMode === "exception" ? "Нужно выбрать" : "Вероятно подходит";
+      } else if (a.verdict === "likely_incorrect") {
+        cls = "incorrect";
+        label = result.answerMode === "exception" ? "Не выбирать" : "Вероятно не подходит";
+      }
 
       return `
         <div class="cdz-option ${cls}">
@@ -710,9 +720,10 @@
       ${typeBadge(type, kind)}
       <div class="cdz-question">${escapeHtml(task.question)}</div>
       <div class="cdz-answer">
-        <strong>Наиболее вероятный ответ:</strong>
+        <strong>Наиболее частый ответ:</strong>
         <div>${escapeHtml(result.likelyAnswer || "")}</div>
       </div>
+      ${result.consensusNote ? `<div class="cdz-muted">${escapeHtml(result.consensusNote)}</div>` : ""}
       <strong>Разбор вариантов:</strong>
       ${optionsHtml}
       <div class="cdz-answer">
