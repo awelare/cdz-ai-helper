@@ -19,35 +19,6 @@
 - Поддержка Gemini, OpenAI, OpenRouter, DeepSeek и любого
   OpenAI-совместимого провайдера
 
-## Установка
-
-### Chrome / Edge / Brave
-
-1. Скачай `cdz-ai-helper-chrome.zip` из [Releases](../../releases).
-2. Распакуй в любую папку.
-3. Открой `chrome://extensions/`.
-4. Включи **Режим разработчика** (справа сверху).
-5. Нажми **Загрузить распакованное** и выбери папку.
-6. Открой ЦДЗ — панель появится справа снизу.
-
-### Firefox
-
-Обычный Firefox не разрешает неподписанные расширения на постоянной
-основе. Варианты:
-
-- **Firefox Developer Edition / Nightly** → `about:debugging` →
-  **This Firefox** → **Load Temporary Add-on** → выбери
-  `manifest.json`. Работает до перезапуска браузера.
-- **Подпись через AMO (unlisted)** — если нужна постоянная установка.
-  Инструкция ниже.
-
-### Подпись для Firefox (unlisted)
-
-1. Зарегистрируйся на https://addons.mozilla.org.
-2. Загрузи `cdz-ai-helper-firefox.zip` через **Submit a New Add-on**
-   → **On your own site (unlisted)**.
-3. Дождись автопроверки — получишь `.xpi`-файл.
-4. Открой его в Firefox — расширение установится на постоянной основе.
 
 ## Настройка API
 
